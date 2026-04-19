@@ -1,0 +1,62 @@
+{
+  "name": "quality-guardian-mcp",
+  "version": "0.1.0",
+  "description": "MCP server that aggregates Semgrep, PHPStan, Knip, PHPMetrics and Deptrac into a unified code-quality gate for AI coding agents (Claude Code, Cursor, Windsurf). Baseline-aware, session-level digest, cross-stack dead code (source, DB schema, i18n, CSS).",
+  "type": "module",
+  "main": "src/index.js",
+  "bin": {
+    "quality-guardian-mcp": "src/index.js"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "scan": "node src/scripts/scan.js",
+    "baseline:seed": "node src/scripts/baseline-seed.js",
+    "digest": "node src/scripts/digest.js",
+    "test": "node --test test/",
+    "test:watch": "node --test --watch test/"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.0.4",
+    "better-sqlite3": "^11.3.0",
+    "zod": "^3.23.8"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "license": "MIT",
+  "author": "TehProf.kz <ilay25@gmail.com>",
+  "homepage": "https://github.com/ilay25-coder/quality-guardian-mcp#readme",
+  "bugs": {
+    "url": "https://github.com/ilay25-coder/quality-guardian-mcp/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ilay25-coder/quality-guardian-mcp.git"
+  },
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "claude-code",
+    "cursor",
+    "windsurf",
+    "code-quality",
+    "static-analysis",
+    "semgrep",
+    "phpstan",
+    "knip",
+    "deptrac",
+    "phpmetrics",
+    "dead-code",
+    "baseline",
+    "ai-agents",
+    "quality-gate"
+  ],
+  "files": [
+    "src/",
+    "rules/generic/",
+    "config.default.json",
+    "LICENSE",
+    "README.md",
+    "CHANGELOG.md"
+  ]
+}

@@ -1,0 +1,400 @@
+## TehProf Support — Domain Invariants (12 rules)
+##
+## Quality-Guardian MCP reads these rules through `semgrep-custom` collector.
+## Open-source Quality Guardian consumers can delete this file; it's Tehprof-specific
+## and shipped as an example of per-project customization layer (`rules/tehprof-support/`).
+##
+## Design notes:
+##  - `metadata.severity` (critical|warning|info) drives QG findings severity.
+##  - `metadata.category` groups findings for digest buckets:
+##      invariant     — architectural rule ("must go through X")
+##      deprecated    — legacy API still reachable from business code
+##      gateway       — bypass of F336 messenger availability gateways
+##      security      — secrets / auth / privilege
+##      style         — code cosmetics enforceable by rule
+##  - Semgrep's `severity` field (ERROR/WARNING/INFO) is kept aligned with metadata.severity
+##    so that ad-hoc `semgrep --severity=ERROR` pipelines still work.
+
+rules:
+
+  # 1. legacy-notify-function-call — F330 Unified Notifications
+  - id: legacy-notify-function-call
+    languages: [php]
+    severity: ERROR
+    message: |
+      Legacy notify_* function. Use unified dispatcher:
+        - send_notification($tenantId, $userId, $event, ...)
+        - send_team_notification($tenantId, $event, ...)
+        - send_client_notification($tenantId, $ticket, $event, ...)
+      See Support CLAUDE.md → Unified Notification System (F330).
+    metadata:
+      severity: critical
+      category: invariant
+      rule_ref: F330
+    pattern-either:
+      - pattern: notify_new_ticket(...)
+      - pattern: notify_ticket_taken(...)
+      - pattern: notify_ticket_done(...)
+      - pattern: notify_ticket_reopened(...)
+      - pattern: notify_new_message(...)
+      - pattern: notify_new_message_to_client(...)
+      - pattern: notify_estimate_ready(...)
+      - pattern: notify_estimate_approved(...)
+      - pattern: notify_support(...)
+      - pattern: notify_operator(...)
+    paths:
+      include:
+        - "**/api/**/*.php"
+      exclude:
+        - "**/api/notifications.php"
+        - "**/api/b24.php"
+
+  # 2. t-fallback-antipattern — i18n discipline
+  - id: t-fallback-antipattern
+    languages: [javascript]
+    severity: WARNING
+    message: |
+      `t(key)` returns the key itself when missing (truthy) → fallback branch is dead.
+      Add the key to i18n-{ru,kk,en}.js instead of `|| 'fallback'` / `?? 'fallback'`.
+    metadata:
+      severity: warning
+      category: style
+    patterns:
+      - pattern-either:
+          - pattern: t($KEY) || $FALLBACK
+          - pattern: t($KEY) ?? $FALLBACK
+    paths:
+      include:
+        - "**/app/js/**/*.js"
+      exclude:
+        - "**/app/js/i18n*.js"
+        - "**/app/js/landing-i18n.js"
+
+  # 3. missing-tenant-id-in-where — multi-tenant isolation
+  # Heuristic: SELECT/UPDATE/DELETE on scoped tables that does not reference tenant_id in WHERE.
+  # Uses pattern-regex over string literals passed to db_* helpers.
+  #
+  # F370 W2 refinement (2026-04-18): narrowed to reduce FP rate from ~85% to <30%:
+  #   - pattern-not-regex excludes PK-only lookups (`WHERE id = ?` alone — id is unique,
+  #     tenant isolation is enforced by the preceding tenant-scoped fetch).
+  #   - Platform-sweep files (cron.php, tenant-analytics.php) excluded — cross-tenant
+  #     iteration is by design (CLI cron, HEAD_ADMIN platform analytics).
+  # Real violations (category E from architect map): cross-tenant UPDATE by FK column
+  # that is NOT the PK (company_id, client_org_id, contact_id, etc.) without tenant guard.
+  - id: missing-tenant-id-in-where
+    languages: [generic]
+    severity: ERROR
+    message: |
+      SQL on tenant-scoped table without `tenant_id` filter. Cross-tenant leakage risk.
+      Scoped tables: tickets, ticket_messages, client_settings, contacts, client_orgs.
+      Add `WHERE tenant_id = ?` (or `AND tenant_id = ?`) explicitly.
+      PK-only lookups (`WHERE id = ?` alone) are allowed — id is globally unique.
+    metadata:
+      severity: critical
+      category: invariant
+      scoped_tables: "tickets, ticket_messages, client_settings, contacts, client_orgs"
+      rule_ref: F370-W2
+    # Tenant-safe WHERE clauses that should NOT fire (encoded as pattern-not-regex):
+    #   - PK lookup:   WHERE id = ?                      (SQLite AUTOINCREMENT → globally unique)
+    #   - FK lookup:   WHERE <fk>_id = ? / IN (...)      (FK to tickets.id / contacts.id / etc.)
+    #                  Scoped tables' FKs point to AUTOINCREMENT PKs → tenant-safe.
+    # Real violations remain: WHERE <non-PK-string-column> = ? (e.g. tariff_plan, portal_domain,
+    # client_org_id referenced from non-scoped table without tenant guard).
+    pattern-either:
+      # SELECT FROM ... WHERE <not-PK/FK, no tenant_id>
+      - patterns:
+          - pattern-regex: 'FROM\s+(tickets|ticket_messages|client_settings|contacts|client_orgs)\s+WHERE\s+(?!.*(?:\w+\.)?tenant_id)[^;]{0,200}[''"]'
+          - pattern-not-regex: 'WHERE\s+\w*\.?id\s*(?:=\s*\?|IN\s*\()'
+          - pattern-not-regex: 'WHERE\s+\w*\.?(ticket_id|message_id|contact_id|company_id|client_org_id|parent_id|group_id)\s*(?:=\s*\?|IN\s*\()'
+          - pattern-not-regex: 'WHERE\s+\w*\.?(external_id|wa_message_id|portal_domain|client_portal|b24_local_app_id|b24_task_id|channel_id|invite_code)\s*(?:=\s*\?|IN\s*\(|\s+IN\s)'
+          - pattern-not-regex: '\(\s*(?:portal_domain|client_portal)\s*(?:=\s*\?|,\s*b24_user_id\s*\)\s+IN)'
+          - pattern-not-regex: '\{\$(?:t(?:FnoAlias|Filter|FilterSql|Cond|Where|FilterAlias)|unreadWhere|dashWhere|dashWhereAliased|where\b)\}'
+      # UPDATE ... SET ... WHERE <not-PK/FK, no tenant_id>
+      - patterns:
+          - pattern-regex: 'UPDATE\s+(tickets|ticket_messages|client_settings|contacts|client_orgs)\s+SET\s+[^;]*WHERE\s+(?!.*(?:\w+\.)?tenant_id)[^;]{0,200}[''"]'
+          - pattern-not-regex: 'WHERE\s+\w*\.?id\s*(?:=\s*\?|IN\s*\()'
+          - pattern-not-regex: 'WHERE\s+\w*\.?(ticket_id|message_id|contact_id|company_id|client_org_id|parent_id|group_id)\s*(?:=\s*\?|IN\s*\()'
+          - pattern-not-regex: 'WHERE\s+\w*\.?(external_id|wa_message_id|portal_domain|client_portal|b24_local_app_id|b24_task_id|channel_id|invite_code)\s*(?:=\s*\?|IN\s*\(|\s+IN\s)'
+          - pattern-not-regex: '\(\s*(?:portal_domain|client_portal)\s*(?:=\s*\?|,\s*b24_user_id\s*\)\s+IN)'
+          - pattern-not-regex: '\{\$(?:t(?:FnoAlias|Filter|FilterSql|Cond|Where|FilterAlias)|unreadWhere|dashWhere|dashWhereAliased|where\b)\}'
+      # DELETE FROM ... WHERE <not-PK/FK, no tenant_id>
+      - patterns:
+          - pattern-regex: 'DELETE\s+FROM\s+(tickets|ticket_messages|client_settings|contacts|client_orgs)\s+WHERE\s+(?!.*(?:\w+\.)?tenant_id)[^;]{0,200}[''"]'
+          - pattern-not-regex: 'WHERE\s+\w*\.?id\s*(?:=\s*\?|IN\s*\()'
+          - pattern-not-regex: 'WHERE\s+\w*\.?(ticket_id|message_id|contact_id|company_id|client_org_id|parent_id|group_id)\s*(?:=\s*\?|IN\s*\()'
+          - pattern-not-regex: 'WHERE\s+\w*\.?(external_id|wa_message_id|portal_domain|client_portal|b24_local_app_id|b24_task_id|channel_id|invite_code)\s*(?:=\s*\?|IN\s*\(|\s+IN\s)'
+          - pattern-not-regex: '\(\s*(?:portal_domain|client_portal)\s*(?:=\s*\?|,\s*b24_user_id\s*\)\s+IN)'
+          - pattern-not-regex: '\{\$(?:t(?:FnoAlias|Filter|FilterSql|Cond|Where|FilterAlias)|unreadWhere|dashWhere|dashWhereAliased|where\b)\}'
+    paths:
+      include:
+        - "**/api/**/*.php"
+      exclude:
+        - "**/api/db.php"
+        - "**/api/db-migrations.php"
+        # Platform sweep files — cross-tenant iteration by design
+        - "**/api/cron.php"                     # CLI scheduler: SLA breach, auto-close, renewals — iterates all tenants
+        - "**/api/tenant-analytics.php"         # HEAD_ADMIN platform analytics + get_plan_definitions helpers
+        - "**/api/admin-growth-api.php"         # HEAD_ADMIN cross-tenant platform metrics (COUNT(*) FROM tickets by design)
+        - "**/api/admin-analytics-helpers.php"  # platform-level metric aggregations
+        # Canonical company-first helpers (F347) — isolate by client_org_id / company_id, not tenant_id.
+        # `get_client_settings`, `get_hours_used_this_month`, `activate_client_tariff`, etc.
+        - "**/api/settings.php"
+        # Client-facing API — B24 OAuth scopes every request by authenticated $user['domain']
+        # (portal_domain = effective tenant boundary for B24 clients; tenant_id not applicable).
+        - "**/api/client.php"
+        # Public deep link — tenant unknown at resolve time (access-check, not data exposure)
+        - "**/api/goto.php"
+        # B24 webhook (ONTASKUPDATE) — b24_task_id is globally unique UUID
+        - "**/api/webhook.php"
+        # Host-side maintenance / migration scripts (F355 seed backfills etc.)
+        - "**/scripts/**/*.php"
+
+  # 4. direct-portal-users-lookup — portal_users is READONLY cache (Wave 4+)
+  - id: direct-portal-users-lookup
+    languages: [generic]
+    severity: WARNING
+    message: |
+      `portal_users` is a READONLY cache after B24 Decoupling Wave 4. Use
+      `resolve_b24_profile($portal, $b24UserId)` (db.php) for business lookups.
+      See Support CLAUDE.md → ⛔ НЕ писать SELECT FROM portal_users в бизнес-логике.
+    metadata:
+      severity: warning
+      category: deprecated
+      rule_ref: B24-Decoupling-Wave-4
+    pattern-regex: 'SELECT\s+[^;]+\s+FROM\s+portal_users\s+WHERE\s+portal_domain'
+    paths:
+      include:
+        - "**/api/**/*.php"
+      exclude:
+        - "**/api/db.php"
+        - "**/api/lib.php"
+        - "**/api/install.php"
+
+  # 5. direct-wa-check-bypass — F336 gateway invariant
+  - id: direct-wa-check-bypass
+    languages: [php]
+    severity: ERROR
+    message: |
+      Raw Evolution WA-check called outside whatsapp.php → breaks cache +
+      multi-instance + null-semantic. Use the gateway:
+        is_number_on_whatsapp($phone, $tenantId)
+        are_numbers_on_whatsapp($phones, $tenantId)
+      See Support CLAUDE.md → F336 (BLOCKING).
+    metadata:
+      severity: critical
+      category: gateway
+      rule_ref: F336
+    pattern-either:
+      - pattern: check_whatsapp_number(...)
+      - pattern: check_whatsapp_numbers_batch(...)
+    paths:
+      include:
+        - "**/api/**/*.php"
+      exclude:
+        - "**/api/whatsapp.php"
+
+  # 6. direct-tg-check-bypass — F336 gateway invariant (TG side)
+  - id: direct-tg-check-bypass
+    languages: [php]
+    severity: ERROR
+    message: |
+      Raw MadelineProto TG-check outside telegram-chat.php. Use the gateway:
+        is_number_on_telegram($phone, $tenantId)
+        are_numbers_on_telegram($phones, $tenantId)
+    metadata:
+      severity: critical
+      category: gateway
+      rule_ref: F336
+    pattern: check_telegram_numbers_batch(...)
+    paths:
+      include:
+        - "**/api/**/*.php"
+      exclude:
+        - "**/api/telegram-chat.php"
+
+  # 7. author-id-neq-filter — B24 Decoupling Phase 2 Wave 8
+  # F350 removed this as "0 violations"; QG keeps it as a guardrail with baseline absorbing
+  # any pre-existing test/doc matches.
+  - id: author-id-neq-filter
+    languages: [generic]
+    severity: ERROR
+    message: |
+      Do not filter `author_id != X` in SQL. `author_id` holds two ID-spaces
+      (users.id for support, contacts.id for client) after B24 Decoupling Phase 2.
+      Use `author_type = 'client'` / `author_type = 'support'` instead.
+    metadata:
+      severity: critical
+      category: invariant
+      rule_ref: B24-Decoupling-Phase-2-Wave-8
+    pattern-regex: 'author_id\s*(?:!=|<>)\s*\?'
+    paths:
+      include:
+        - "**/api/**/*.php"
+
+  # 8. emoji-in-js-source — UI consistency
+  - id: emoji-in-js-source
+    languages: [generic]
+    severity: WARNING
+    message: |
+      Emoji in UI code is forbidden. Use the `IC` icon object in admin-app.js
+      or `getSvgPath(name)` from components.js.
+    metadata:
+      severity: warning
+      category: style
+    pattern-regex: '[\x{1F300}-\x{1FAFF}\x{2600}-\x{27BF}]'
+    paths:
+      include:
+        - "**/app/js/admin-*.js"
+        - "**/app/js/components*.js"
+        - "**/app/js/app*.js"
+      exclude:
+        - "**/app/js/i18n-*.js"
+
+  # 9. raw-dollar-post-access-without-auth — privilege discipline
+  # Warning-only because auth may be enforced in a different file (e.g., admin.php dispatcher).
+  - id: raw-dollar-post-access-without-auth
+    languages: [generic]
+    severity: WARNING
+    message: |
+      Raw access to `$_POST / $_GET / $_REQUEST` should be preceded by an auth
+      verification (`verify_admin_session` / `verify_b24_auth` / `verify_client_token`)
+      in the same file. If auth is enforced upstream, silence via metadata:
+      `# nosemgrep: raw-dollar-post-access-without-auth (auth in <file>.php)`.
+    metadata:
+      severity: warning
+      category: security
+    pattern-regex: '\$_(POST|GET|REQUEST)\['
+    paths:
+      include:
+        - "**/api/**/*.php"
+      exclude:
+        # Primary dispatchers with top-of-file auth
+        - "**/api/admin.php"
+        - "**/api/client.php"
+        - "**/api/tenant.php"
+        - "**/api/install.php"
+        - "**/api/auth.php"
+        - "**/api/verify.php"
+        - "**/api/widget.php"
+        # Webhook endpoints authed via signature / shared secret (not session)
+        - "**/api/channel-webhook.php"
+        - "**/api/billing-webhook.php"
+        - "**/api/webhook-in.php"
+        - "**/api/webhook.php"           # B24 ONTASKUPDATE signature
+        # Short-link / invite / public entry points (signed or signatureless by design)
+        - "**/api/goto.php"
+        - "**/api/join.php"
+        - "**/api/health.php"
+        - "**/api/ext-view.php"
+        - "**/api/install-generic.php"
+        - "**/api/install-amocrm.php"    # AmoCRM OAuth install flow (parallels install.php)
+        # F370 W2 audit (2026-04-18): dispatcher-delegated or non-session auth
+        - "**/api/admin-ai-api.php"          # auth enforced upstream in admin.php dispatcher
+        - "**/api/admin-management-api.php"  # auth enforced upstream in admin.php dispatcher
+        - "**/api/mcp-internal.php"          # auth via IP allowlist (Docker subnet)
+        - "**/api/screen.php"                # per-action verify_admin() / signed token
+        - "**/api/mobile-auth.php"           # HMAC session auth
+        - "**/api/client-auth.php"           # code-based passwordless auth
+        - "**/api/embed-auth.php"            # F328 JWT auth
+        - "**/api/telephony.php"             # admin auth checked per-action
+        - "**/api/help.php"                  # public Help Center API (no auth by design)
+
+  # 10. plaintext-secret-write — secret leakage guard
+  # Covers assignment-style hardcodes; raw opaque strings still caught by F350 hvs./sk- rules.
+  - id: plaintext-secret-write
+    languages: [generic]
+    severity: ERROR
+    message: |
+      Plaintext secret-like assignment. Move to Vault:
+        - support-vault `secret/data/support-service`
+        - `vault_secret('KEY')` or `env('KEY')` (auto-reads Vault for keys in VAULT_KEYS)
+      See Support CLAUDE.md → ⛔ СЕКРЕТЫ ТОЛЬКО В VAULT.
+    metadata:
+      severity: critical
+      category: security
+    pattern-regex: '(?i)(api_key|access_token|secret_key|client_secret|bearer|password)\s*[:=]\s*[''"][A-Za-z0-9_\-]{20,}[''"]'
+    paths:
+      include:
+        - "**/*.php"
+        - "**/*.js"
+        - "**/*.json"
+      exclude:
+        - "**/.env.example"
+        - "**/node_modules/**"
+        - "**/vendor/**"
+        - "**/config/.env*"
+        - "**/apidocs_upstream/**"
+        - "**/.semgrep/**"
+        - "**/rules/**/*.yml"
+
+  # 11. manual-ticket-messages-insert — author_id resolver invariant
+  - id: manual-ticket-messages-insert
+    languages: [generic]
+    severity: WARNING
+    message: |
+      Manual `INSERT INTO ticket_messages` outside the sanctioned writers skips
+      author_id resolution, author_domain discipline, and call/message helpers.
+      Whitelisted writers: db.php, messages.php, channel-router.php, dina.php.
+      Use `add_message(...)` / `insert_call_message(...)` / `move_message_to_ticket(...)`.
+    metadata:
+      severity: warning
+      category: invariant
+    pattern-regex: 'INSERT\s+INTO\s+ticket_messages\b'
+    paths:
+      include:
+        - "**/api/**/*.php"
+      exclude:
+        - "**/api/db.php"
+        - "**/api/messages.php"
+        - "**/api/channel-router.php"
+        - "**/api/dina.php"
+        - "**/api/db-migrations.php"
+
+  # 12. portal-comparison-without-domain — multi-portal identity
+  # Flag direct equality/!= on user_id when portal_domain is not referenced in the same string.
+  - id: portal-comparison-without-domain
+    languages: [generic]
+    severity: ERROR
+    message: |
+      Comparing `user_id` without `portal_domain` in the same expression.
+      B24 `user_id` is NOT globally unique — user_id=1 on portal A != user_id=1 on portal B.
+      Pair the comparison with `AND portal_domain = ?` (or `client_portal`).
+      See Support CLAUDE.md → ⛔ НЕ СРАВНИВАТЬ user_id БЕЗ portal_domain.
+
+      Canonical safe patterns (auto-excluded):
+      - `user_auth_methods WHERE user_id = ? AND provider = 'bitrix24' AND provider_id LIKE '%@{portal}'`
+        (B24 resolver — portal embedded in provider_id format, user_id is internal users.id)
+      - `tenant_members/user_orgs WHERE user_id = ? AND tenant_id = ?`
+        (internal users.id + tenant scope = safe — tenant_id globally unique)
+    metadata:
+      severity: critical
+      category: invariant
+      rule_ref: multi-portal-identity
+    patterns:
+      # Wide match: capture whole SQL statement (SELECT/UPDATE/DELETE) to allow FROM-table inspection in pattern-not
+      - pattern-regex: '(?:SELECT|UPDATE|DELETE)[^''"]{0,500}WHERE\s+user_id\s*=\s*\?(?![^''"]*portal_domain)[^''"]{0,300}[''"]'
+      # Safe: user_auth_methods is B24 identity table (no tenant_id column; portal in provider_id LIKE)
+      - pattern-not-regex: 'FROM\s+user_auth_methods\b'
+      # Safe: same expression has tenant_id filter (users.id is internal; tenant_id is globally unique)
+      - pattern-not-regex: 'WHERE\s+user_id\s*=\s*\?[^''"]*tenant_id\s*=\s*\?'
+      # Safe: B24 identity resolver anywhere (LIKE on provider_id = portal embedded)
+      - pattern-not-regex: 'provider_id\s+LIKE\s+'
+      # Safe: ticket_participants involvement subquery post B24 Decoupling (Phase 2 Wave 8).
+      # user_id column in ticket_participants holds internal users.id; outer tickets query is
+      # tenant_id-scoped via WHERE clause. Pattern: `IN (SELECT ticket_id FROM ticket_participants WHERE user_id = ?)`
+      - pattern-not-regex: 'FROM\s+ticket_participants\s+WHERE\s+user_id\s*=\s*\?'
+      # Safe: admin_sessions / admin_access_grants — internal users.id (not B24 identity).
+      # These tables are tenant-scoped via user ownership; portal_domain does not apply.
+      # Callsites: cascade_deactivate_portal_user (F373 kill-sessions step).
+      - pattern-not-regex: 'FROM\s+admin_sessions\b'
+      - pattern-not-regex: 'admin_sessions\s+WHERE\s+user_id\s*=\s*\?'
+    paths:
+      include:
+        - "**/api/**/*.php"
+      exclude:
+        - "**/api/db.php"
+        - "**/api/db-migrations.php"
+        # Client-facing API — B24 OAuth scope provides tenant boundary via $user['domain']
+        - "**/api/client.php"
+        # Public deep link — tenant unknown at resolve time
+        - "**/api/goto.php"

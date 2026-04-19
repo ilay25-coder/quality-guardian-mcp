@@ -1,0 +1,90 @@
+# Deptrac configuration for Tehprof Support.
+#
+# Layers mirror the architectural intent documented in Support CLAUDE.md:
+#   UI ──────► API ──────► Lib
+#                        │
+#                        ▼
+#                  Integration ◄── Adapter
+#
+# UI MUST NOT depend on Lib directly (always via API).
+# Adapters MUST depend on Integration (the base class / capabilities), never
+# the other way around.
+#
+# Install:  composer global require deptrac/deptrac   # 4.x (native, canonical)
+# Run:      deptrac analyse --config-file rules/tehprof-support/deptrac.yaml --formatter json
+#
+# F376 W4 (2026-04-18): migrated from qossmic/deptrac-shim 1.0.2 (abandoned) to
+# deptrac/deptrac 4.6. Collector config key changed `regex` → `value` in 4.x.
+
+deptrac:
+  paths:
+    - /srv/apps/support/app
+
+  exclude_files:
+    - '#.*/vendor/.*#'
+    - '#.*/node_modules/.*#'
+    - '#.*/data/.*#'
+    - '#.*/\.playwright-mcp/.*#'
+
+  layers:
+    - name: UI
+      collectors:
+        - type: directory
+          value: 'app/js/.*'
+        - type: directory
+          value: 'app/.*\.html'
+        - type: bool
+          must:
+            - type: directory
+              value: 'app/.*\.php'
+          must_not:
+            - type: directory
+              value: 'app/api/.*'
+
+    - name: API
+      collectors:
+        - type: directory
+          value: 'app/api/admin\.php'
+        - type: directory
+          value: 'app/api/client\.php'
+        - type: directory
+          value: 'app/api/tenant\.php'
+        - type: directory
+          value: 'app/api/.*-api\.php'
+
+    - name: Lib
+      collectors:
+        - type: directory
+          value: 'app/api/lib\.php'
+        - type: directory
+          value: 'app/api/db\.php'
+        - type: directory
+          value: 'app/api/auth\.php'
+        - type: directory
+          value: 'app/api/settings\.php'
+
+    - name: Integration
+      collectors:
+        - type: directory
+          value: 'app/api/integrations/(IntegrationManager|IntegrationAdapter|Capability)\.php'
+        - type: directory
+          value: 'app/api/integrations/capabilities/.*'
+
+    - name: Adapter
+      collectors:
+        - type: directory
+          value: 'app/api/integrations/adapters/.*'
+
+  ruleset:
+    UI:
+      - API
+    API:
+      - Lib
+      - Integration
+    Lib: []
+    Integration: []
+    Adapter:
+      - Integration
+      - Lib
+
+  skip_violations: []

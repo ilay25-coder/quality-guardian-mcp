@@ -1,0 +1,80 @@
+{
+  "mcp": {
+    "name": "quality-guardian",
+    "version": "0.1.0",
+    "transport": "stdio",
+    "http": {
+      "host": "127.0.0.1",
+      "port": 8102,
+      "path": "/mcp"
+    }
+  },
+  "storage": {
+    "dbPath": "./data/quality.db"
+  },
+  "scan": {
+    "rootPath": ".",
+    "includeGlobs": ["**/*.php", "**/*.js", "**/*.ts", "**/*.tsx", "**/*.jsx"],
+    "excludeGlobs": [
+      "**/node_modules/**",
+      "**/vendor/**",
+      "**/.git/**",
+      "**/dist/**",
+      "**/build/**"
+    ],
+    "ramGuardMb": 2048,
+    "memoryLimitPhpstanMb": 256
+  },
+  "tools": {
+    "semgrep": {
+      "enabled": true,
+      "rulesDirs": ["rules/generic", "rules/tehprof-support"],
+      "timeoutSec": 120
+    },
+    "phpstan": {
+      "enabled": true,
+      "level": 4,
+      "timeoutSec": 180
+    },
+    "knip": {
+      "enabled": true,
+      "timeoutSec": 90
+    },
+    "jscpd": {
+      "enabled": true,
+      "minTokens": 50,
+      "minLines": 7
+    },
+    "phpmetrics": {
+      "enabled": false
+    },
+    "deptrac": {
+      "enabled": false
+    }
+  },
+  "severity": {
+    "critical_in_error_log": true,
+    "block_on_critical": false
+  },
+  "reporters": {
+    "error_log": {
+      "enabled": false,
+      "source": "quality",
+      "modulePrefix": "quality."
+    },
+    "digest": {
+      "topN": 10,
+      "includeNewOnly": true
+    }
+  },
+  "customDetectors": {
+    "deadDbColumns": { "enabled": false },
+    "deadI18nKeys": {
+      "enabled": false,
+      "dynamicPrefixMinGroupSize": 3,
+      "protectedPrefixes": [],
+      "scanDataI18nAttribute": true
+    },
+    "deadCssClasses": { "enabled": false, "classPrefixWhitelist": [] }
+  }
+}
