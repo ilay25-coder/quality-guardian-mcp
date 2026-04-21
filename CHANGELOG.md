@@ -4,6 +4,20 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Changed
+
+- **`dead-i18n-keys` detector hardening** (2026-04-19 → simplified 2026-04-21). A real-world incident in a downstream codebase (Support service) revealed that the detector's original single-regex `t\(['"]KEY['"]` approach missed three canonical usage patterns: (1) alias wrappers like `function tl(key) { return t(key); }`, (2) ternary literals inside `t()` args `t(cond ? 'KEY_A' : 'KEY_B')`, and (3) keys held by variables/object-values/array-elements and passed to `t()` indirectly. Detector now catches patterns (2) and (3) natively via:
+  - **Phase 1: multi-level prefix extraction** — keys like `aag_status_pending` belong to prefix groups `aag` AND `aag_status` simultaneously. Either group matching its `t('prefix_' + x)` concat pattern protects all members.
+  - **Phase 1.5: indirect-literal scan** — new `scanIndirectLiterals` option (default `true`) protects keys appearing as string literals in structural contexts: `{key: 'KEY'}`, `['KEY', ...]`, `cond ? 'KEY' :`, `= 'KEY'`. Conservative by design — only counts structural positions, not free-text occurrences.
+  - **Phase 2: tolerant inner-arg regex** — `\bt\((?:[^)]{0,300}?)?['"\`]KEY['"\`]` matches KEY anywhere inside `t()` args (ternary / concat / template literal).
+- **Alias detection removed** (2026-04-21) — `detectAliasFunctions()` workaround was added briefly (2026-04-19) to auto-detect functions that delegate to `t()`, then **removed** in favour of a *fail-visibly* invariant: projects adopting this detector should maintain a zero-alias contract on `t()`. If an alias sneaks in, the detector will flag its callsites' keys as dead — treat that as a *loud signal* to remove the alias, not to add it to a whitelist.
+- **Config defaults** — `dynamicPrefixMinGroupSize` lowered from 3 → 2 (supports tight 2-key groups like `aag_status_{pending,revoked}`). `scanDataI18nAttribute` default `true`. `scanIndirectLiterals` default `true`.
+- **Prefix-concat regex broadened** — matches `'PREFIX_' + x` concat *anywhere* in JS, not only inside `t()` args. Safe because the prefix set is bounded by actual i18n keys.
+
+### Fixed
+
+- **rg `-o -r '$1'` requires `--no-filename`** — otherwise stdout contains `path:captured` instead of `captured`. Was blocking alias auto-detection during the 2026-04-19 interim workaround.
+
 ## [0.1.0] — 2026-04-19
 
 Initial public release.
