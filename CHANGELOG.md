@@ -32,5 +32,5 @@ Initial public release.
 - SQLite-only state; no network calls outside MCP transport and spawned collectors.
 - CORS not applicable (stdio + local HTTP).
 
-[Unreleased]: https://github.com/ilay25-coder/quality-guardian-mcp/compare/v0.1.0...HEAD
-[0.1.0]: https://github.com/ilay25-coder/quality-guardian-mcp/releases/tag/v0.1.0
+[Unreleased]: https://github.com/tehprof/quality-guardian-mcp/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/tehprof/quality-guardian-mcp/releases/tag/v0.1.0

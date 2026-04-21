@@ -14,7 +14,7 @@ PHP + composer are only needed if you want PHPStan / PHPMetrics / Deptrac. Semgr
 ## 1. Clone and install
 
 ```bash
-git clone https://github.com/ilay25-coder/quality-guardian-mcp.git
+git clone https://github.com/tehprof/quality-guardian-mcp.git
 cd quality-guardian-mcp
 npm install
 pipx install semgrep-mcp

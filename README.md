@@ -71,7 +71,7 @@ Plus **6 REST endpoints** for Admin UI consumption: `/api/stats`, `/api/violatio
 ### Quick start
 
 ```bash
-git clone https://github.com/ilay25-coder/quality-guardian-mcp.git
+git clone https://github.com/tehprof/quality-guardian-mcp.git
 cd quality-guardian-mcp
 
 # 1. Install Node deps

@@ -25,13 +25,13 @@
   },
   "license": "MIT",
   "author": "TehProf.kz <ilay25@gmail.com>",
-  "homepage": "https://github.com/ilay25-coder/quality-guardian-mcp#readme",
+  "homepage": "https://github.com/tehprof/quality-guardian-mcp#readme",
   "bugs": {
-    "url": "https://github.com/ilay25-coder/quality-guardian-mcp/issues"
+    "url": "https://github.com/tehprof/quality-guardian-mcp/issues"
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/ilay25-coder/quality-guardian-mcp.git"
+    "url": "https://github.com/tehprof/quality-guardian-mcp.git"
   },
   "keywords": [
     "mcp",

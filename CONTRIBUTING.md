@@ -6,12 +6,12 @@ Thanks for considering a contribution. This doc describes how we work so your PR
 
 - **Bug reports:** include Node version, OS, and the exact command you ran. Minimal reproducer in `test/` ideal.
 - **Feature requests:** describe the problem first, then the proposed solution. "I'd like a new detector for X" is better framed as "My codebase has dead code pattern X that none of the existing detectors catch — here's what it looks like."
-- **Questions:** open a [Discussion](https://github.com/ilay25-coder/quality-guardian-mcp/discussions), not an issue.
+- **Questions:** open a [Discussion](https://github.com/tehprof/quality-guardian-mcp/discussions), not an issue.
 
 ## Development setup
 
 ```bash
-git clone https://github.com/ilay25-coder/quality-guardian-mcp.git
+git clone https://github.com/tehprof/quality-guardian-mcp.git
 cd quality-guardian-mcp
 npm install
 npm test
