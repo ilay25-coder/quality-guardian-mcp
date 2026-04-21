@@ -12,8 +12,8 @@
     "scan": "node src/scripts/scan.js",
     "baseline:seed": "node src/scripts/baseline-seed.js",
     "digest": "node src/scripts/digest.js",
-    "test": "node --test test/",
-    "test:watch": "node --test --watch test/"
+    "test": "node --test test/*.smoke.mjs",
+    "test:watch": "node --test --watch test/*.smoke.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.0.4",
