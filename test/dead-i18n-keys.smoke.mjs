@@ -81,7 +81,7 @@ const assertions = [
   ['lone_orphan_foo IS dead (no group ≥3)', deadKeys.has('lone_orphan_foo')],
   ['meta.checked = 7', result.meta.checked === 7],
   ['meta.dead = 2', result.meta.dead === 2],
-  ['meta.protectedByPrefix = 3', result.meta.protectedByPrefix === 3],
+  ['meta.protectedSkipped = 3', result.meta.protectedSkipped === 3],
   ['prefix group status_ scanned (size=3)', result.meta.prefixGroupsScanned >= 1],
 ];
 
